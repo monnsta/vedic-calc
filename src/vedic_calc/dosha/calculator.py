@@ -230,6 +230,7 @@ def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
 
         partial = (
             on_axis > 0
+            and (side_rk + side_kr) > 0
             and (side_rk == 0 or side_kr == 0)
         )
 
@@ -263,11 +264,18 @@ def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
         ):
             cancellation.append("Planet conjunct node weakens the dosha")
 
-    description = (
-        f"{variant} Kaal Sarpa Dosha: all planets hemmed between Rahu-Ketu axis."
-        if is_present
-        else "Kaal Sarpa Dosha not present."
-    )
+    if full:
+        description = (
+            "Full Kaal Sarpa Dosha: all seven classical planets lie strictly "
+            "inside one open arc of the Rahu-Ketu axis."
+        )
+    elif partial:
+        description = (
+            "Partial Kaal Sarpa Dosha under the sign-based axis convention: "
+            "planets outside the nodal signs lie on one side of the axis."
+        )
+    else:
+        description = "Kaal Sarpa Dosha not present."
 
     return DoshaResult(
         name="Kaal Sarpa Dosha",
