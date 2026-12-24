@@ -135,15 +135,32 @@ def _detect_manglik(chart: BirthChart) -> DoshaResult:
 # ---------------------------------------------------------------------------
 
 def _is_between_clockwise(point: float, start: float, end: float) -> bool:
-    """Check if a point is in the arc from start to end going clockwise.
+    """Check whether a point lies strictly inside the clockwise arc.
 
-    All values are longitudes in degrees (0-360).
+    Arc endpoints are excluded. All values are longitudes in degrees (0-360).
     """
-    if start < end:
-        return start < point < end
-    else:
-        # Arc wraps around 360°
-        return point > start or point < end
+    point %= 360.0
+    start %= 360.0
+    end %= 360.0
+    distance = (point - start) % 360.0
+    arc_length = (end - start) % 360.0
+    return 0.0 < distance < arc_length
+
+
+def _all_strictly_between_nodes(
+    longitudes: list[float],
+    rahu_longitude: float,
+    ketu_longitude: float,
+) -> bool:
+    """Return whether every longitude lies in either open nodal arc.
+
+    A planet exactly on either node is on the axis, not between the nodes,
+    and therefore breaks strict full Kaal Sarpa enclosure.
+    """
+    return (
+        all(_is_between_clockwise(lon, rahu_longitude, ketu_longitude) for lon in longitudes)
+        or all(_is_between_clockwise(lon, ketu_longitude, rahu_longitude) for lon in longitudes)
+    )
 
 
 def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
@@ -180,17 +197,12 @@ def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
     # ------------------------------------------------------------------
     # Tier 1: Strict degree-based check (Full Kalsarpa)
     # ------------------------------------------------------------------
-    in_rahu_ketu_arc = 0
-    in_ketu_rahu_arc = 0
-
-    for planet in classical_planets:
-        lon = chart.planets[planet].longitude
-        if _is_between_clockwise(lon, rahu_lon, ketu_lon):
-            in_rahu_ketu_arc += 1
-        else:
-            in_ketu_rahu_arc += 1
-
-    full = (in_rahu_ketu_arc == 7) or (in_ketu_rahu_arc == 7)
+    classical_longitudes = [
+        chart.planets[planet].longitude for planet in classical_planets
+    ]
+    full = _all_strictly_between_nodes(
+        classical_longitudes, rahu_lon, ketu_lon
+    )
 
     # ------------------------------------------------------------------
     # Tier 2: Sign-based axis exclusion (Partial Kalsarpa)
@@ -218,6 +230,7 @@ def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
 
         partial = (
             on_axis > 0
+            and (side_rk + side_kr) > 0
             and (side_rk == 0 or side_kr == 0)
         )
 
@@ -251,11 +264,18 @@ def _detect_kaal_sarpa(chart: BirthChart) -> DoshaResult:
         ):
             cancellation.append("Planet conjunct node weakens the dosha")
 
-    description = (
-        f"{variant} Kaal Sarpa Dosha: all planets hemmed between Rahu-Ketu axis."
-        if is_present
-        else "Kaal Sarpa Dosha not present."
-    )
+    if full:
+        description = (
+            "Full Kaal Sarpa Dosha: all seven classical planets lie strictly "
+            "inside one open arc of the Rahu-Ketu axis."
+        )
+    elif partial:
+        description = (
+            "Partial Kaal Sarpa Dosha under the sign-based axis convention: "
+            "planets outside the nodal signs lie on one side of the axis."
+        )
+    else:
+        description = "Kaal Sarpa Dosha not present."
 
     return DoshaResult(
         name="Kaal Sarpa Dosha",
@@ -417,15 +437,15 @@ def _detect_guru_chandal(chart: BirthChart) -> DoshaResult:
 
 
 # ---------------------------------------------------------------------------
-# 6. Shani Dosha (Sade Sati natal indicator)
+# 6. Shani Dosha (natal Saturn-to-Moon sign relationship)
 # ---------------------------------------------------------------------------
 
 def _detect_shani(chart: BirthChart) -> DoshaResult:
-    """Detect Shani Dosha (natal Sade Sati indicator).
+    """Report Saturn's natal sign position relative to the natal Moon.
 
-    Saturn in the 12th, 1st, or 2nd house from the Moon's sign at birth.
-    This is primarily a transit phenomenon, but its presence in the natal
-    chart is noted as a mild indicator.
+    This is a library-defined natal placement flag, not a Sade Sati
+    calculation. Sade Sati is determined from transiting Saturn relative
+    to the natal Moon and must be evaluated over time.
     """
     moon_sign = chart.planets[Planet.MOON].sign
     saturn_sign = chart.planets[Planet.SATURN].sign
@@ -442,7 +462,7 @@ def _detect_shani(chart: BirthChart) -> DoshaResult:
         severity="mild" if is_present else "none",
         cancellation_factors=[],
         description=(
-            f"Shani Dosha: Saturn {position_map.get(dist, '')} Moon (natal Sade Sati indicator)."
+            f"Shani Dosha: Saturn {position_map.get(dist, '')} the natal Moon. This is a natal placement flag, not a Sade Sati transit calculation."
             if is_present
             else "Shani Dosha not present."
         ),

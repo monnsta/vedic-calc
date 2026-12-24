@@ -35,15 +35,14 @@ _SEVERITY_BASE: dict[str, float] = {
     "severe": 75.0,
 }
 
-# Map dosha names to their primary afflicting planets.
-# These are the planets whose strength and placement matter for scoring.
+# Keys must match the names returned by detect_doshas().
 _DOSHA_PLANETS: dict[str, list[Planet]] = {
-    "Manglik": [Planet.MARS],
-    "Kaal Sarpa": [Planet.RAHU, Planet.KETU],
-    "Pitru": [Planet.SUN],
-    "Grahan": [Planet.RAHU, Planet.KETU],
-    "Guru Chandal": [Planet.JUPITER, Planet.RAHU],
-    "Shani": [Planet.SATURN],
+    "Manglik Dosha": [Planet.MARS],
+    "Kaal Sarpa Dosha": [Planet.RAHU, Planet.KETU],
+    "Pitru Dosha": [Planet.SUN],
+    "Grahan Dosha": [Planet.RAHU, Planet.KETU],
+    "Guru Chandal Dosha": [Planet.JUPITER, Planet.RAHU],
+    "Shani Dosha": [Planet.SATURN],
 }
 
 # Planets with Shadbala computed (Sun-Saturn, excludes nodes).
@@ -91,7 +90,6 @@ def score_doshas(chart: BirthChart) -> list[ScoredDoshaResult]:
             )
         )
 
-        # --- Cancellation relief (-15 per factor) ---
         if dosha.cancellation_factors:
             relief = -15.0 * len(dosha.cancellation_factors)
             score += relief
@@ -106,38 +104,36 @@ def score_doshas(chart: BirthChart) -> list[ScoredDoshaResult]:
                 )
             )
 
-        # --- Shadbala of afflicting planets ---
         afflicting = _DOSHA_PLANETS.get(dosha.name, [])
         sb_planets = [p for p in afflicting if p in _SHADBALA_PLANETS]
         if sb_planets:
-            avg_ratio = 0.0
-            for p in sb_planets:
-                sb = shadbala.get(p)
+            ratios = []
+            for planet in sb_planets:
+                sb = shadbala.get(planet)
                 if sb is not None:
                     rupas = sb.total / _SHASHTIAMSA_PER_RUPA
-                    req = _REQUIRED_RUPAS.get(p, 5.0)
-                    avg_ratio += rupas / req
-            avg_ratio /= len(sb_planets)
+                    required = _REQUIRED_RUPAS[planet]
+                    ratios.append(rupas / required)
 
-            if avg_ratio > 1.0:
-                # Strong malefics make doshas worse: up to +15
-                sb_penalty = min((avg_ratio - 1.0) * 15.0, 15.0)
-                score += sb_penalty
-                factors.append(
-                    ScoringFactor(
-                        name="shadbala",
-                        value=round(sb_penalty / 100, 2),
-                        description=(
-                            f"+{sb_penalty:.1f} for strong afflicting planet(s) "
-                            f"(avg ratio {avg_ratio:.2f})"
-                        ),
+            if ratios:
+                avg_ratio = sum(ratios) / len(ratios)
+                if avg_ratio > 1.0:
+                    sb_penalty = min((avg_ratio - 1.0) * 15.0, 15.0)
+                    score += sb_penalty
+                    factors.append(
+                        ScoringFactor(
+                            name="shadbala",
+                            value=round(sb_penalty / 100, 2),
+                            description=(
+                                f"+{sb_penalty:.1f} for strong afflicting planet(s) "
+                                f"(avg ratio {avg_ratio:.2f})"
+                            ),
+                        )
                     )
-                )
 
-        # --- House placement of afflicting planets ---
-        kendra_set = set(KENDRA_HOUSES)
         in_kendra = any(
-            planet_house(chart, p) in kendra_set for p in afflicting
+            planet_house(chart, planet) in KENDRA_HOUSES
+            for planet in afflicting
         )
         if in_kendra:
             score += 10.0
@@ -149,9 +145,7 @@ def score_doshas(chart: BirthChart) -> list[ScoredDoshaResult]:
                 )
             )
 
-        # Clamp to 0-100
         severity_score = max(0.0, min(100.0, score))
-
         results.append(
             ScoredDoshaResult(
                 name=dosha.name,
